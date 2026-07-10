@@ -5,10 +5,17 @@ import jwt
 from app.config import settings
 
 
-def create_access_token(user_id: str, tenant_id: str, expires_hours: int = 72) -> str:
+def create_access_token(
+    user_id: str,
+    tenant_id: str,
+    *,
+    is_platform_admin: bool = False,
+    expires_hours: int = 72,
+) -> str:
     payload = {
         "sub": user_id,
         "tenant_id": tenant_id,
+        "is_platform_admin": is_platform_admin,
         "exp": datetime.now(timezone.utc) + timedelta(hours=expires_hours),
         "iat": datetime.now(timezone.utc),
     }

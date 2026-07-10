@@ -8,6 +8,7 @@ import { buildFaqSection } from "./landing/faq";
 import { buildHero } from "./landing/hero";
 import { destroyHeroChatDemo, initHeroChatDemo } from "./landing/hero-demo";
 import { mountHeroScene, unmountHeroScene } from "./landing/hero-scene";
+import { buildMetaChannelsSection } from "./landing/integrations";
 import { buildProblemSection } from "./landing/problem";
 import { buildProofSection } from "./landing/proof";
 import {
@@ -18,6 +19,7 @@ import {
   buildHowItWorks,
   buildMakerBand,
   buildProviderStrip,
+  buildText2SqlSection,
   initScrollReveal,
 } from "./landing/sections";
 
@@ -42,11 +44,17 @@ function buildNav(): { nav: HTMLElement; mobile: HTMLElement } {
   const product = el("a", "nav-link", "Product") as HTMLAnchorElement;
   product.href = "#demo";
   product.onclick = (e) => { e.preventDefault(); scrollTo("demo"); };
+  const text2sql = el("a", "nav-link", "Text-to-SQL") as HTMLAnchorElement;
+  text2sql.href = "#text2sql";
+  text2sql.onclick = (e) => { e.preventDefault(); scrollTo("text2sql"); };
   const how = el("a", "nav-link", "How it works") as HTMLAnchorElement;
   how.href = "#how-it-works";
   how.onclick = (e) => { e.preventDefault(); scrollTo("how-it-works"); };
   const betaBadge = el("span", "landing-nav-beta", `Free beta · ${BETA_LABEL_SHORT.replace("Free until ", "until ")}`);
-  links.append(product, how, betaBadge);
+  const channels = el("a", "nav-link", "Channels") as HTMLAnchorElement;
+  channels.href = "#channels";
+  channels.onclick = (e) => { e.preventDefault(); scrollTo("channels"); };
+  links.append(product, text2sql, how, channels, betaBadge);
 
   const actions = el("div", "landing-nav-actions");
   const signIn = el("a", "btn btn-ghost btn-sm", "Sign in");
@@ -116,6 +124,8 @@ export function renderLanding(): HTMLElement {
     buildDemoSection(),
     buildAudiencesSection(),
     buildFeatures(),
+    buildText2SqlSection(),
+    buildMetaChannelsSection(),
     buildProofSection(),
     buildEmbedBand(),
     buildMakerBand(),

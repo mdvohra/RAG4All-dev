@@ -2,6 +2,13 @@ import { API_URL, api, buildEmbedSnippet, fetchReady, getDefaultCollectionId } f
 import { PROVIDER_MODELS, SETUP_STEPS } from "../config";
 import { renderAppLayout, type Me } from "../layouts/AppLayout";
 import { el, normalizeUrl } from "../ui/helpers";
+import { buildChannelsPanel } from "./channels";
+import { buildDatabaseForm } from "./database";
+import {
+  buildUploadZoneContent,
+  setupDropZone,
+  validateSelectedFiles,
+} from "@shared/upload-zone";
 import { renderStepper } from "../ui/stepper";
 import { showToast } from "../ui/toast";
 
@@ -48,7 +55,7 @@ export async function renderSetup(me: Me) {
   const shell = renderAppLayout(me, content, "/app/setup");
 
   function goNext() {
-    if (state.step < 5) {
+    if (state.step < SETUP_STEPS.length) {
       state.step += 1;
       renderStep();
     }
@@ -62,6 +69,7 @@ export async function renderSetup(me: Me) {
     else if (state.step === 2) await renderServices(stepHost, goNext, state);
     else if (state.step === 3) renderProvider(stepHost, goNext, state);
     else if (state.step === 4) renderDocuments(stepHost, goNext, state, me);
+    else if (state.step === 5) renderChannels(stepHost, goNext, me);
     else renderComplete(stepHost, state, me);
   }
 
@@ -187,6 +195,8 @@ function renderProvider(container: HTMLElement, onNext: () => void, state: Setup
               llm_api_key: keyInput.value.trim(),
               llm_model: PROVIDER_MODELS[state.provider],
               llm_base_url: baseInput.value.trim() || null,
+              embedding_provider: state.provider === "openai" ? "openai" : undefined,
+              embedding_model: state.provider === "openai" ? "text-embedding-3-small" : undefined,
             }),
           });
         }
@@ -207,45 +217,44 @@ function renderProvider(container: HTMLElement, onNext: () => void, state: Setup
 }
 
 function renderDocuments(container: HTMLElement, onNext: () => void, state: SetupState, me: Me) {
-  container.append(el("h2", "", "Upload documents"), el("p", "help-text", "Add PDF, TXT, or Markdown files. Processing runs in the background."));
+  container.append(
+    el("h2", "", "Upload documents"),
+    el("p", "help-text", "Add PDFs, Office files, CSV, JSON, and text. Processing runs in the background."),
+  );
 
   const zone = el("div", "drop-zone");
   const fileInput = el("input") as HTMLInputElement;
   fileInput.type = "file";
-  fileInput.multiple = true;
-  fileInput.accept = ".pdf,.txt,.md,.markdown";
-  zone.append(el("p", "", "Choose files or drag here"), fileInput);
-
-  zone.addEventListener("dragover", (e) => { e.preventDefault(); zone.style.borderColor = "var(--rag-primary)"; });
-  zone.addEventListener("dragleave", () => { zone.style.borderColor = ""; });
-  zone.addEventListener("drop", (e) => {
-    e.preventDefault();
-    zone.style.borderColor = "";
-    if (e.dataTransfer?.files.length) fileInput.files = e.dataTransfer.files;
-  });
+  zone.appendChild(buildUploadZoneContent("Choose files or drag here", fileInput));
+  setupDropZone(zone, fileInput);
 
   const status = el("div");
   const link = el("p", "help-text");
   link.innerHTML = `Or manage files on the <a href="/app/documents">Documents</a> page.`;
 
+  const dbCard = el("div", "card");
+  dbCard.style.marginTop = "16px";
+  buildDatabaseForm(dbCard, { compact: true });
+
   const btnUpload = el("button", "btn btn-primary", "Upload selected");
   btnUpload.onclick = async () => {
     const files = fileInput.files;
-    if (!files?.length) {
-      showToast("Select files first", "error");
+    const err = validateSelectedFiles(files);
+    if (err) {
+      showToast(err, "error");
       return;
     }
     btnUpload.disabled = true;
     try {
       if (!state.collectionId) state.collectionId = await getDefaultCollectionId();
-      for (const file of files) {
+      for (const file of files!) {
         const fd = new FormData();
         fd.append("file", file);
         fd.append("metadata", "{}");
         await api(`/collections/${state.collectionId}/documents`, { method: "POST", body: fd });
       }
       state.documentsUploaded = true;
-      status.textContent = `Uploaded ${files.length} file(s). Processing in background.`;
+      status.textContent = `Uploaded ${files!.length} file(s). Processing in background.`;
       showToast("Upload complete");
       fileInput.value = "";
     } catch (e) {
@@ -256,7 +265,25 @@ function renderDocuments(container: HTMLElement, onNext: () => void, state: Setu
 
   const btnNext = el("button", "btn btn-secondary", "Continue");
   btnNext.onclick = () => onNext();
-  container.append(zone, btnUpload, status, link, btnNext);
+  container.append(zone, btnUpload, status, link, dbCard, btnNext);
+}
+
+function renderChannels(container: HTMLElement, onNext: () => void, me: Me) {
+  container.append(
+    el("h2", "", "Social channels"),
+    el("p", "help-text", "Optional: connect Instagram, Messenger, and WhatsApp. You can skip and do this later in Channels."),
+  );
+  const host = el("div");
+  buildChannelsPanel(host, me);
+  const skip = el("button", "btn btn-secondary", "Skip for now");
+  skip.style.marginRight = "8px";
+  skip.onclick = onNext;
+  const open = el("button", "btn btn-primary", "Open Channels page");
+  open.onclick = () => { window.location.href = "/app/channels"; };
+  const row = el("div");
+  row.style.marginTop = "16px";
+  row.append(skip, open);
+  container.append(host, row);
 }
 
 function renderComplete(container: HTMLElement, state: SetupState, me: Me) {

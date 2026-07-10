@@ -10,7 +10,7 @@ from app.core.auth import verify_api_key
 from app.core.jwt_tokens import decode_access_token
 from app.core.site import validate_widget_origin
 from app.database import get_db
-from app.models import Tenant, User
+from app.models import Tenant, TenantStatus, User
 
 
 async def get_tenant_from_api_key(
@@ -30,6 +30,8 @@ async def get_tenant_from_api_key(
     result = await db.execute(select(Tenant))
     for tenant in result.scalars():
         if verify_api_key(token, tenant.api_key_hash):
+            if tenant.status == TenantStatus.suspended:
+                raise HTTPException(status_code=403, detail="Service unavailable")
             return tenant
 
     try:
@@ -39,6 +41,8 @@ async def get_tenant_from_api_key(
         if user:
             tenant = await db.get(Tenant, user.tenant_id)
             if tenant:
+                if tenant.status == TenantStatus.suspended and not user.is_platform_admin:
+                    raise HTTPException(status_code=403, detail="Service unavailable")
                 return tenant
     except (PyJWTError, KeyError, ValueError):
         pass
@@ -71,7 +75,15 @@ async def get_tenant_from_user(
     tenant = await db.get(Tenant, user.tenant_id)
     if not tenant:
         raise HTTPException(status_code=500, detail="Tenant not found")
+    if not user.is_platform_admin and tenant.status == TenantStatus.suspended:
+        raise HTTPException(status_code=403, detail="Account suspended")
     return tenant
+
+
+async def require_platform_admin(user: User = Depends(get_current_user)) -> User:
+    if not user.is_platform_admin:
+        raise HTTPException(status_code=403, detail="Platform admin access required")
+    return user
 
 
 async def get_tenant_from_widget(
@@ -89,6 +101,8 @@ async def get_tenant_from_widget(
         tenant = result.scalar_one_or_none()
     if not tenant:
         raise HTTPException(status_code=401, detail="Invalid widget key")
+    if tenant.status == TenantStatus.suspended:
+        raise HTTPException(status_code=403, detail="Service unavailable")
     validate_widget_origin(request, tenant)
     return tenant
 
@@ -97,3 +111,4 @@ TenantDep = Depends(get_tenant_from_api_key)
 WidgetTenantDep = Depends(get_tenant_from_widget)
 CurrentUserDep = Depends(get_current_user)
 DashboardTenantDep = Depends(get_tenant_from_user)
+PlatformAdminDep = Depends(require_platform_admin)

@@ -1,21 +1,20 @@
-import uuid
-
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import DashboardTenantDep, CurrentUserDep
-from app.core.llm.factory import check_llm_health
 from app.core.llm.probe import probe_llm
 from app.core.tenant_config import (
     get_widget_config_for_tenant,
     public_settings_view,
-    settings_to_store,
-    tenant_onboarding_complete,
+    tenant_llm_api_key,
+    tenant_llm_model,
+    tenant_llm_provider,
 )
 from app.database import get_db
-from app.models import Collection, Document, DocumentStatus, Tenant, User
+from app.models import Tenant, User
+from app.services.tenant_overview import get_tenant_overview
+from app.services.tenant_settings import update_tenant_settings
 
 router = APIRouter(prefix="/dashboard", tags=["dashboard"])
 
@@ -49,37 +48,7 @@ class LLMTestBody(BaseModel):
 
 @router.get("/overview")
 async def get_overview(tenant: Tenant = DashboardTenantDep, db: AsyncSession = Depends(get_db)):
-    col_result = await db.execute(
-        select(Collection.id).where(Collection.tenant_id == tenant.id).limit(1)
-    )
-    col_id = col_result.scalar_one_or_none()
-    docs_total = 0
-    docs_ready = 0
-    if col_id:
-        total_q = await db.execute(
-            select(func.count()).select_from(Document).where(Document.collection_id == col_id)
-        )
-        docs_total = total_q.scalar() or 0
-        ready_q = await db.execute(
-            select(func.count()).select_from(Document).where(
-                Document.collection_id == col_id,
-                Document.status == DocumentStatus.ready,
-            )
-        )
-        docs_ready = ready_q.scalar() or 0
-    llm_health = await check_llm_health()
-    return {
-        "tenant_name": tenant.name,
-        "site_url": tenant.site_url,
-        "widget_key": tenant.widget_key,
-        "onboarding_complete": tenant_onboarding_complete(tenant),
-        "documents_total": docs_total,
-        "documents_ready": docs_ready,
-        "health": {
-            "api": True,
-            "llm": llm_health.get("ok", False),
-        },
-    }
+    return await get_tenant_overview(db, tenant)
 
 
 @router.get("/settings")
@@ -94,19 +63,14 @@ async def update_settings(
     db: AsyncSession = Depends(get_db),
 ):
     data = body.model_dump(exclude_unset=True)
-    if "site_url" in data:
-        tenant.site_url = data.pop("site_url")
-    stored = settings_to_store(data)
-    tenant.settings = {**(tenant.settings or {}), **stored}
-    await db.flush()
-    return public_settings_view(tenant)
+    return await update_tenant_settings(db, tenant, data)
 
 
 @router.post("/settings/llm/test")
 async def test_llm_settings(body: LLMTestBody, tenant: Tenant = DashboardTenantDep):
-    from app.core.tenant_config import tenant_llm_api_key, tenant_llm_model
-
     api_key = body.api_key or tenant_llm_api_key(tenant)
+    if not api_key:
+        return {"ok": False, "error": "API key is required. Enter your key above and save, or paste it here to test."}
     model = body.model or tenant_llm_model(tenant)
     return await probe_llm(
         provider=body.provider,

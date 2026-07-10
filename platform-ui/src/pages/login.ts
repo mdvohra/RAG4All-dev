@@ -28,10 +28,14 @@ export function renderLogin() {
       const d = await api("/auth/login", {
         method: "POST",
         body: JSON.stringify({ email: email.value, password: pass.value }),
-      }) as { access_token: string; onboarding_complete: boolean };
+      }) as { access_token: string; onboarding_complete: boolean; is_platform_admin?: boolean };
       setToken(d.access_token);
       showToast("Signed in");
-      navigate(d.onboarding_complete ? "/app" : "/app/setup", true);
+      if (d.is_platform_admin) {
+        navigate("/admin", true);
+      } else {
+        navigate(d.onboarding_complete ? "/app" : "/app/setup", true);
+      }
     } catch (e) {
       showToast((e as Error).message, "error");
     }

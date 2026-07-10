@@ -7,13 +7,16 @@ export interface Me {
   site_url: string | null;
   widget_key: string;
   onboarding_complete: boolean;
+  is_platform_admin?: boolean;
 }
 
 const NAV = [
   { path: "/app", label: "Home" },
   { path: "/app/setup", label: "Setup" },
   { path: "/app/documents", label: "Documents" },
+  { path: "/app/database", label: "Database" },
   { path: "/app/embed", label: "Embed" },
+  { path: "/app/channels", label: "Channels" },
   { path: "/app/settings", label: "Settings" },
 ];
 

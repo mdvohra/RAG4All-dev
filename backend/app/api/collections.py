@@ -13,6 +13,7 @@ from app.api.deps import TenantDep, get_tenant_from_api_key
 from app.config import settings
 from app.database import get_db
 from app.models import Collection, Document, Tenant
+from app.parsers import SUPPORTED_EXTENSIONS, is_supported
 from app.services.storage import upload_document_bytes
 
 router = APIRouter(prefix="/collections", tags=["collections"])
@@ -96,8 +97,13 @@ async def upload_document(
     if len(data) > max_bytes:
         raise HTTPException(status_code=413, detail=f"File exceeds {settings.max_upload_mb}MB")
 
+    filename = file.filename or "upload"
+    if not is_supported(filename):
+        supported = ", ".join(sorted(SUPPORTED_EXTENSIONS))
+        raise HTTPException(status_code=415, detail=f"Unsupported file type. Supported: {supported}")
+
     meta = json.loads(metadata) if metadata else {}
-    doc = await upload_document_bytes(db, col.id, tenant.id, file.filename or "upload", data, meta)
+    doc = await upload_document_bytes(db, col.id, tenant.id, filename, data, meta)
 
     redis = await create_pool(RedisSettings.from_dsn(settings.redis_url))
     await redis.enqueue_job("enqueue_document", str(doc.id))

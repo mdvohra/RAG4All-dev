@@ -1,6 +1,7 @@
 import { el } from "../../ui/helpers";
 
 const ROWS = [
+  { before: "Data locked in dashboards", after: "Ask your DB in chat" },
   { before: "Visitors bounce with unanswered questions", after: "Instant answers from your content" },
   { before: "Support inbox overload", after: "24/7 self-serve chat" },
   { before: "Building custom AI is expensive", after: "One embed snippet, your BYOK key" },

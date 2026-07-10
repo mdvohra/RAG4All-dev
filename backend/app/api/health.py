@@ -1,9 +1,11 @@
 from fastapi import APIRouter
 from pydantic import BaseModel
+from sqlalchemy import text
 
 from app.config import settings
 from app.core.llm.factory import check_llm_health, get_llm_config_status
 from app.core.llm.probe import openai_env_hint, probe_llm
+from app.database import async_session
 from app.services.storage import ensure_bucket, get_minio_client
 
 router = APIRouter(tags=["health"])
@@ -24,7 +26,15 @@ async def health():
 
 @router.get("/ready")
 async def ready():
-    checks = {"database": True, "minio": False, "llm": {}, "embedding_provider": settings.embedding_provider}
+    checks = {"database": False, "minio": False, "llm": {}, "embedding_provider": settings.embedding_provider}
+
+    try:
+        async with async_session() as db:
+            await db.execute(text("SELECT 1"))
+            checks["database"] = True
+    except Exception as e:
+        checks["database"] = False
+        checks["database_error"] = str(e)
 
     try:
         client = get_minio_client()
@@ -34,7 +44,8 @@ async def ready():
         checks["minio_error"] = str(e)
 
     checks["llm"] = await check_llm_health()
-    return {"status": "ready" if checks["minio"] else "degraded", "checks": checks}
+    all_ok = checks["database"] and checks["minio"]
+    return {"status": "ready" if all_ok else "degraded", "checks": checks}
 
 
 @router.get("/config/llm")

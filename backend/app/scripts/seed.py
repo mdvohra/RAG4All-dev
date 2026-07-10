@@ -7,11 +7,13 @@ from app.config import settings
 from app.core.auth import hash_api_key
 from app.database import async_session
 from app.models import Collection, Tenant
+from app.scripts.seed_platform_admin import seed_platform_admin
 
 
 async def seed() -> None:
     if settings.deployment_mode == "multi_tenant":
-        print("Seed: skipped (multi_tenant — tenants created via signup)")
+        await seed_platform_admin()
+        print("Seed: multi_tenant — tenants created via signup; platform admin ensured")
         return
 
     async with async_session() as db:

@@ -1,0 +1,1 @@
+docker compose -f deploy/saas-local/docker-compose.yml --env-file deploy/saas-local/.env up -d --build

@@ -1,15 +1,15 @@
 @echo off
-REM Start RAG Embed SaaS stack on localhost
+REM Start RAG4All SaaS stack locally (app.localhost + api.localhost via Caddy)
 cd /d "%~dp0\..\.."
-echo Starting SaaS stack (app.localhost + api.localhost)...
-docker compose -f docker-compose.yml -f deploy/docker-compose.saas.yml -f deploy/docker-compose.saas.local.yml up -d --build
+echo Starting SaaS stack...
+docker compose -f deploy/saas/docker-compose.yml --env-file deploy/saas/.env up -d --build
 echo.
 echo Waiting for API health...
 timeout /t 15 /nobreak >nul
-curl -s http://api.localhost/v1/health || curl -s http://localhost:8000/v1/health
+curl -s http://api.localhost/v1/health
 echo.
-echo Platform UI:  http://app.localhost  (or http://localhost:3001)
-echo API:            http://api.localhost  (or http://localhost:8000)
-echo API docs:       http://localhost:8000/docs
+echo Platform UI:  http://app.localhost
+echo API:          http://api.localhost
 echo.
-echo Sample site:    cd sample-site && python -m http.server 3000
+echo Ensure deploy/saas/.env has DOMAIN=localhost, PLATFORM_URL=http://app.localhost,
+echo API_PUBLIC_URL=http://api.localhost, SITE_URL_ALLOW_LOCALHOST=true

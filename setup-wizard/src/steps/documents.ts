@@ -1,6 +1,12 @@
 import { getDefaultCollection, uploadDocument } from "../api";
 import { getConfig, getState, patchState } from "../state";
 import { el, showToast } from "../ui/helpers";
+import {
+  buildUploadZoneContent,
+  setupDropZone,
+  validateSelectedFiles,
+} from "@shared/upload-zone";
+import { renderDatabasePanel } from "./database";
 
 export function renderDocumentsStep(container: HTMLElement, onNext: () => void) {
   const config = getConfig();
@@ -8,29 +14,14 @@ export function renderDocumentsStep(container: HTMLElement, onNext: () => void) 
   const h2 = el("h2");
   h2.textContent = "Upload documents";
   const p = el("p", "step-desc");
-  p.textContent = "Add PDF, TXT, or Markdown files. Processing runs in the background.";
+  p.textContent = "Add PDFs, Office files, CSV, JSON, and text. Processing runs in the background.";
 
   const zone = el("div", "upload-zone");
   zone.id = "uploadZone";
   const fileInput = el("input") as HTMLInputElement;
   fileInput.type = "file";
-  fileInput.multiple = true;
-  fileInput.accept = ".pdf,.txt,.md,.markdown";
-  const zoneHint = el("p");
-  zoneHint.style.cssText = "margin:12px 0 0;font-size:13px;color:var(--rag-text-muted)";
-  zoneHint.textContent = "or drag files here";
-  zone.append(fileInput, zoneHint);
-
-  zone.addEventListener("dragover", (e) => {
-    e.preventDefault();
-    zone.classList.add("drag");
-  });
-  zone.addEventListener("dragleave", () => zone.classList.remove("drag"));
-  zone.addEventListener("drop", (e) => {
-    e.preventDefault();
-    zone.classList.remove("drag");
-    if (e.dataTransfer?.files.length) fileInput.files = e.dataTransfer.files;
-  });
+  zone.appendChild(buildUploadZoneContent("Choose files or drag here", fileInput));
+  setupDropZone(zone, fileInput, "upload-zone");
 
   const status = el("div");
   const adminLink = el("p", "step-desc");
@@ -40,8 +31,9 @@ export function renderDocumentsStep(container: HTMLElement, onNext: () => void) 
   btnUpload.textContent = "Upload selected";
   btnUpload.onclick = async () => {
     const files = fileInput.files;
-    if (!files?.length) {
-      showToast("Select files first");
+    const err = validateSelectedFiles(files);
+    if (err) {
+      showToast(err);
       return;
     }
     btnUpload.disabled = true;
@@ -51,11 +43,11 @@ export function renderDocumentsStep(container: HTMLElement, onNext: () => void) 
         cid = await getDefaultCollection(config);
         patchState({ collectionId: cid });
       }
-      for (const file of files) {
+      for (const file of files!) {
         await uploadDocument(config, cid!, file);
       }
       patchState({ documentsUploaded: true });
-      status.textContent = `Uploaded ${files.length} file(s). Processing in background.`;
+      status.textContent = `Uploaded ${files!.length} file(s). Processing in background.`;
       showToast("Upload complete");
       fileInput.value = "";
     } catch (e) {
@@ -68,5 +60,7 @@ export function renderDocumentsStep(container: HTMLElement, onNext: () => void) 
   btnNext.textContent = "Continue";
   btnNext.onclick = () => onNext();
 
-  container.append(h2, p, zone, btnUpload, status, adminLink, btnNext);
+  container.append(h2, p, zone, btnUpload, status, adminLink);
+  renderDatabasePanel(container);
+  container.appendChild(btnNext);
 }

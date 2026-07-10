@@ -9,17 +9,31 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def test_deploy_onprem_compose_exists():
-    assert (ROOT / "deploy" / "docker-compose.onprem.yml").exists()
-    assert (ROOT / "deploy" / "Caddyfile.onprem").exists()
-    assert (ROOT / "deploy" / "on-prem" / "README.md").exists()
+def test_deploy_self_hosted_compose_exists():
+    compose = ROOT / "deploy" / "self-hosted" / "docker-compose.yml"
+    assert compose.exists()
+    content = compose.read_text(encoding="utf-8")
+    assert "postgres_init:" in content
+    assert "caddyfile:" in content
+    assert "setup-wizard:" in content
 
 
 def test_deploy_saas_compose_exists():
-    assert (ROOT / "deploy" / "docker-compose.saas.yml").exists()
-    assert (ROOT / "deploy" / "Caddyfile.saas").exists()
-    assert (ROOT / "deploy" / "saas" / "README.md").exists()
+    compose = ROOT / "deploy" / "saas" / "docker-compose.yml"
+    assert compose.exists()
+    content = compose.read_text(encoding="utf-8")
+    assert "postgres_init:" in content
+    assert "caddyfile:" in content
+    assert "platform-ui:" in content
     assert (ROOT / "platform-ui" / "package.json").exists()
+
+
+def test_root_local_compose_exists():
+    compose = ROOT / "docker-compose.yml"
+    assert compose.exists()
+    content = compose.read_text(encoding="utf-8")
+    assert "postgres_init:" in content
+    assert "setup-wizard:" in content
 
 
 def test_backend_dockerfile_builds_widget():
@@ -46,7 +60,11 @@ def test_auth_signup_requires_multi_tenant(api_client):
 def test_auth_flow_multi_tenant(monkeypatch):
     """Full signup → me → settings when DEPLOYMENT_MODE=multi_tenant."""
     api_base = os.getenv("TEST_API_URL", "http://localhost:8000")
-    if not httpx.get(f"{api_base}/v1/health", timeout=2.0).is_success:
+    try:
+        health = httpx.get(f"{api_base}/v1/health", timeout=2.0)
+    except httpx.RequestError:
+        pytest.skip("API not running")
+    if not health.is_success:
         pytest.skip("API not running")
 
     email = f"user_{os.getpid()}@test.local"

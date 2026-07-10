@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Sample site — RAG Embed demo</title>
+  <title>RAG4All — Widget test</title>
   <style>
     * { box-sizing: border-box; }
     body {
@@ -43,54 +43,64 @@
       border-radius: 8px;
       margin-top: 16px;
     }
-    code { background: #f1f5f9; padding: 2px 6px; border-radius: 4px; font-size: 0.85em; }
+    code {
+      background: #f1f5f9;
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-size: 0.85em;
+    }
+    pre {
+      background: #1e293b;
+      color: #e2e8f0;
+      padding: 14px;
+      border-radius: 8px;
+      font-size: 12px;
+      overflow-x: auto;
+    }
   </style>
 </head>
 <body>
   <header>
-    <h1>Acme Corp — Demo site</h1>
-    <p>This page embeds the RAG chat widget in the bottom-right corner.</p>
+    <h1>Demo site — RAG4All widget test</h1>
+    <p>Look for the chat bubble in the bottom-right corner.</p>
   </header>
 
   <main>
     <div class="card">
       <h2>Welcome</h2>
       <p>
-        This is a minimal sample page for testing your RAG Embed widget locally.
-        Upload documents in the setup wizard, then ask questions about them using the chat bubble.
+        This page embeds your RAG4All chat widget. Use it to test document Q&amp;A
+        and Text-to-SQL against your connected Neon database.
       </p>
     </div>
 
     <div class="card">
       <h2>Try asking</h2>
       <ul>
-        <li>What is your refund policy?</li>
-        <li>How can I contact support?</li>
-        <li>What services do you offer?</li>
+        <li>How many artists are in the database?</li>
+        <li>List the top 5 albums.</li>
+        <li>What can you help me with?</li>
       </ul>
       <div class="hint">
-        Open the purple chat button in the bottom-right. If the widget does not appear,
-        ensure the API is running at <code>http://localhost:8000</code> and the widget
-        bundle exists (<code>widget/dist/embed.js</code>).
+        API must be running at <code>http://localhost:8001</code>.
+        Serve this page at <code>http://localhost:3000</code> (not as a file:// URL).
       </div>
     </div>
 
     <div class="card">
-      <h2>How to open this page</h2>
-      <p>From the project root:</p>
-      <pre style="background:#1e293b;color:#e2e8f0;padding:12px;border-radius:8px;font-size:13px;">cd sample-site
-npx --yes serve -l 3000</pre>
-      <p>Then visit <code>http://localhost:3000</code> (any localhost port works with default settings).</p>
+      <h2>Run locally</h2>
+      <pre>cd sample-site
+python -m http.server 3000</pre>
+      <p>Then open <code>http://localhost:3000</code></p>
     </div>
   </main>
 
   <script
-    src="http://localhost:8000/widget/v1/embed.js"
-    data-widget-key="wk_dev_widget_key_change_me"
-    data-api-url="http://localhost:8000"
-    data-site-url="http://localhost:8080"
+    src="http://localhost:8001/widget/v1/embed.js"
+    data-widget-key="wk_2UPC7kYh_4-1ypYGxOwK3g"
+    data-api-url="http://localhost:8001"
+    data-site-url="http://localhost:3000/"
     data-position="bottom-right"
-    async
-  ></script>
+    async></script>
 </body>
 </html>

@@ -1,3 +1,36 @@
+# RAG4All — local testing (repo root)
+# Usage: cp .env.example .env && docker compose up -d --build
+# With Ollama: docker compose --profile local-llm up -d --build
+
+configs:
+  postgres_init:
+    content: |
+      CREATE EXTENSION IF NOT EXISTS vector;
+      CREATE EXTENSION IF NOT EXISTS pg_trgm;
+
+  ollama_init_script:
+    content: |
+      #!/bin/sh
+      set -e
+      if [ "$${OLLAMA_AUTO_PULL:-true}" != "true" ]; then
+        echo "OLLAMA_AUTO_PULL disabled, skipping model pull"
+        exit 0
+      fi
+      echo "Waiting for Ollama at $${OLLAMA_HOST:-http://ollama:11434}..."
+      until ollama list >/dev/null 2>&1; do
+        sleep 2
+      done
+      if [ -n "$${LLM_MODEL}" ]; then
+        echo "Pulling LLM model: $${LLM_MODEL}"
+        ollama pull "$${LLM_MODEL}" || echo "Warning: failed to pull $${LLM_MODEL}"
+      fi
+      if [ -n "$${EMBEDDING_MODEL}" ]; then
+        echo "Pulling embedding model: $${EMBEDDING_MODEL}"
+        ollama pull "$${EMBEDDING_MODEL}" || echo "Warning: failed to pull $${EMBEDDING_MODEL}"
+      fi
+      echo "Ollama init complete"
+      ollama list
+
 services:
   postgres:
     image: pgvector/pgvector:pg16
@@ -9,7 +42,9 @@ services:
       - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
-      - ./backend/scripts/init-db.sql:/docker-entrypoint-initdb.d/init-db.sql
+    configs:
+      - source: postgres_init
+        target: /docker-entrypoint-initdb.d/init-db.sql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U rag -d rag"]
       interval: 5s
@@ -80,8 +115,10 @@ services:
       LLM_MODEL: ${LLM_MODEL:-llama3.2}
       EMBEDDING_MODEL: ${EMBEDDING_MODEL:-nomic-embed-text}
       OLLAMA_AUTO_PULL: ${OLLAMA_AUTO_PULL:-true}
-    volumes:
-      - ./scripts/ollama-init.sh:/ollama-init.sh:ro
+    configs:
+      - source: ollama_init_script
+        target: /ollama-init.sh
+        mode: 0755
     entrypoint: ["/bin/sh", "/ollama-init.sh"]
 
   api:
@@ -93,10 +130,17 @@ services:
     env_file:
       - .env
     environment:
+      DEPLOYMENT_MODE: multi_tenant
+      SITE_URL_ALLOW_LOCALHOST: "true"
       DATABASE_URL: postgresql+asyncpg://rag:rag@postgres:5432/rag
       REDIS_URL: redis://redis:6379
       MINIO_ENDPOINT: minio:9000
       OLLAMA_BASE_URL: http://ollama:11434
+      TEXT2SQL_ENABLED: ${TEXT2SQL_ENABLED:-true}
+      TEXT2SQL_MAX_RETRIES: ${TEXT2SQL_MAX_RETRIES:-4}
+      TEXT2SQL_MAX_ROWS: ${TEXT2SQL_MAX_ROWS:-500}
+      TEXT2SQL_QUERY_TIMEOUT_SEC: ${TEXT2SQL_QUERY_TIMEOUT_SEC:-30}
+      ORCHESTRATOR_MODE: ${ORCHESTRATOR_MODE:-hybrid}
     volumes:
       - ./widget/dist:/app/widget/dist:ro
     depends_on:
@@ -118,10 +162,16 @@ services:
     env_file:
       - .env
     environment:
+      DEPLOYMENT_MODE: single_tenant
       DATABASE_URL: postgresql+asyncpg://rag:rag@postgres:5432/rag
       REDIS_URL: redis://redis:6379
       MINIO_ENDPOINT: minio:9000
       OLLAMA_BASE_URL: http://ollama:11434
+      TEXT2SQL_ENABLED: ${TEXT2SQL_ENABLED:-true}
+      TEXT2SQL_MAX_RETRIES: ${TEXT2SQL_MAX_RETRIES:-4}
+      TEXT2SQL_MAX_ROWS: ${TEXT2SQL_MAX_ROWS:-500}
+      TEXT2SQL_QUERY_TIMEOUT_SEC: ${TEXT2SQL_QUERY_TIMEOUT_SEC:-30}
+      ORCHESTRATOR_MODE: ${ORCHESTRATOR_MODE:-hybrid}
     depends_on:
       postgres:
         condition: service_healthy

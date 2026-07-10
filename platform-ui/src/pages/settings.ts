@@ -1,24 +1,38 @@
 import { api } from "../api";
+import type { TenantContext } from "../api/tenant-context";
+import { llmTestPath, settingsPath } from "../api/tenant-context";
+import { buildChannelsPanel } from "./channels";
+import { buildDatabaseForm } from "./database";
 import { PROVIDER_MODELS } from "../config";
 import { renderAppLayout, type Me } from "../layouts/AppLayout";
 import { el, normalizeUrl } from "../ui/helpers";
 import { showToast } from "../ui/toast";
 
-export async function renderSettings(me: Me) {
-  const settings = await api("/dashboard/settings") as Record<string, unknown>;
+export async function renderSettingsContent(me: Me, ctx?: TenantContext) {
+  const settings = await api(settingsPath(ctx)) as Record<string, unknown>;
   const content = el("div");
-  content.append(el("h1", "page-title", "Settings"));
+  if (!ctx?.tenantId) {
+    content.append(el("h1", "page-title", "Settings"));
+  }
 
   const tabs = el("div", "tabs");
   const panels: Record<string, HTMLElement> = {};
   let active = "website";
 
-  ["website", "ai", "widget"].forEach((tabId) => {
-    const tab = el("button", `tab${active === tabId ? " active" : ""}`, tabId === "website" ? "Website" : tabId === "ai" ? "AI" : "Widget");
+  ["website", "ai", "database", "channels", "widget"].forEach((tabId) => {
+    const labels: Record<string, string> = {
+      website: "Website",
+      ai: "AI",
+      database: "Database",
+      channels: "Channels",
+      widget: "Widget",
+    };
+    const tab = el("button", `tab${active === tabId ? " active" : ""}`, labels[tabId]);
     tab.onclick = () => {
       active = tabId;
       tabs.querySelectorAll(".tab").forEach((t, i) => {
-        t.className = `tab${["website", "ai", "widget"][i] === tabId ? " active" : ""}`;
+        const ids = ["website", "ai", "database", "channels", "widget"];
+        t.className = `tab${ids[i] === tabId ? " active" : ""}`;
       });
       panelHost.querySelectorAll(".tab-panel").forEach((p) => p.classList.add("hidden"));
       panels[tabId].classList.remove("hidden");
@@ -27,35 +41,15 @@ export async function renderSettings(me: Me) {
     panels[tabId] = el("div", `tab-panel card${tabId !== active ? " hidden" : ""}`);
   });
 
-  // Website tab
   const siteInput = el("input", "input") as HTMLInputElement;
   siteInput.value = (settings.site_url as string) || "";
   panels.website.append(
     el("h2", "", "Website"),
     el("p", "help-text", "Used to verify widget requests from your domain."),
-    (() => {
-      const f = el("div", "field");
-      f.append(el("label", "", "Site URL"), siteInput);
-      return f;
-    })(),
-    (() => {
-      const b = el("button", "btn btn-primary", "Save");
-      b.onclick = async () => {
-        try {
-          await api("/dashboard/settings", {
-            method: "PUT",
-            body: JSON.stringify({ site_url: normalizeUrl(siteInput.value) }),
-          });
-          showToast("Saved");
-        } catch (e) {
-          showToast((e as Error).message, "error");
-        }
-      };
-      return b;
-    })()
+    field("Site URL", siteInput),
+    saveButton(settingsPath(ctx), () => ({ site_url: normalizeUrl(siteInput.value) })),
   );
 
-  // AI tab
   const providerSelect = el("select", "input") as HTMLSelectElement;
   ["openai", "anthropic", "gemini", "ollama", "custom"].forEach((p) => {
     const opt = el("option") as HTMLOptionElement;
@@ -73,6 +67,49 @@ export async function renderSettings(me: Me) {
   baseInput.value = (settings.llm_base_url as string) || "";
   const testResult = el("div");
 
+  const aiSave = el("button", "btn btn-primary", "Save");
+  aiSave.onclick = async () => {
+    const body: Record<string, string> = {
+      llm_provider: providerSelect.value,
+      llm_model: modelInput.value || PROVIDER_MODELS[providerSelect.value],
+    };
+    if (keyInput.value.trim()) body.llm_api_key = keyInput.value.trim();
+    if (baseInput.value.trim()) body.llm_base_url = baseInput.value.trim();
+    if (providerSelect.value === "openai") {
+      body.embedding_provider = "openai";
+      body.embedding_model = "text-embedding-3-small";
+    }
+    try {
+      await api(settingsPath(ctx), { method: "PUT", body: JSON.stringify(body) });
+      showToast("Saved");
+    } catch (e) {
+      showToast((e as Error).message, "error");
+    }
+  };
+
+  const aiTest = el("button", "btn btn-secondary", "Test connection");
+  aiTest.style.marginLeft = "8px";
+  aiTest.onclick = async () => {
+    aiTest.disabled = true;
+    try {
+      const d = await api(llmTestPath(ctx), {
+        method: "POST",
+        body: JSON.stringify({
+          provider: providerSelect.value,
+          api_key: keyInput.value.trim() || null,
+          model: modelInput.value || PROVIDER_MODELS[providerSelect.value],
+          base_url: baseInput.value.trim() || null,
+        }),
+      }) as { ok: boolean; content?: string; error?: string };
+      testResult.innerHTML = d.ok
+        ? `<span class="badge ok">OK</span> ${d.content || ""}`
+        : `<span class="badge fail">Failed</span> ${d.error || ""}`;
+    } catch (e) {
+      showToast((e as Error).message, "error");
+    }
+    aiTest.disabled = false;
+  };
+
   panels.ai.append(
     el("h2", "", "AI provider"),
     el("p", "help-text", "Bring your own API key. Keys are encrypted at rest."),
@@ -80,53 +117,17 @@ export async function renderSettings(me: Me) {
     field("API key", keyInput),
     field("Model", modelInput),
     field("Base URL (custom)", baseInput),
-    (() => {
-      const save = el("button", "btn btn-primary", "Save");
-      save.onclick = async () => {
-        const body: Record<string, string> = {
-          llm_provider: providerSelect.value,
-          llm_model: modelInput.value || PROVIDER_MODELS[providerSelect.value],
-        };
-        if (keyInput.value.trim()) body.llm_api_key = keyInput.value.trim();
-        if (baseInput.value.trim()) body.llm_base_url = baseInput.value.trim();
-        try {
-          await api("/dashboard/settings", { method: "PUT", body: JSON.stringify(body) });
-          showToast("Saved");
-        } catch (e) {
-          showToast((e as Error).message, "error");
-        }
-      };
-      return save;
-    })(),
-    (() => {
-      const test = el("button", "btn btn-secondary", "Test connection");
-      test.style.marginLeft = "8px";
-      test.onclick = async () => {
-        test.disabled = true;
-        try {
-          const d = await api("/dashboard/settings/llm/test", {
-            method: "POST",
-            body: JSON.stringify({
-              provider: providerSelect.value,
-              api_key: keyInput.value.trim() || null,
-              model: modelInput.value || PROVIDER_MODELS[providerSelect.value],
-              base_url: baseInput.value.trim() || null,
-            }),
-          }) as { ok: boolean; content?: string; error?: string };
-          testResult.innerHTML = d.ok
-            ? `<span class="badge ok">OK</span> ${d.content || ""}`
-            : `<span class="badge fail">Failed</span> ${d.error || ""}`;
-        } catch (e) {
-          showToast((e as Error).message, "error");
-        }
-        test.disabled = false;
-      };
-      return test;
-    })(),
-    testResult
+    aiSave,
+    aiTest,
+    testResult,
   );
 
-  // Widget tab
+  panels.database.append(el("h2", "", "Database connection"), el("p", "help-text", "Optional: connect a read-only database for Text-to-SQL queries."));
+  buildDatabaseForm(panels.database, { compact: true, ctx });
+
+  panels.channels.append(el("h2", "", "Social channels"), el("p", "help-text", "Instagram, Messenger, and WhatsApp auto-responder."));
+  buildChannelsPanel(panels.channels, me, ctx);
+
   const titleInput = el("input", "input") as HTMLInputElement;
   titleInput.value = (settings.widget_title as string) || "";
   const welcomeInput = el("input", "input") as HTMLInputElement;
@@ -146,33 +147,23 @@ export async function renderSettings(me: Me) {
     field("Welcome message", welcomeInput),
     field("Primary color", colorInput),
     field("Starter questions (one per line)", startersInput),
-    (() => {
-      const b = el("button", "btn btn-primary", "Save");
-      b.onclick = async () => {
-        const questions = startersInput.value.split("\n").map((s) => s.trim()).filter(Boolean);
-        try {
-          await api("/dashboard/settings", {
-            method: "PUT",
-            body: JSON.stringify({
-              widget_title: titleInput.value,
-              welcome_message: welcomeInput.value,
-              widget_primary_color: colorInput.value,
-              starter_questions: questions,
-            }),
-          });
-          showToast("Saved");
-        } catch (e) {
-          showToast((e as Error).message, "error");
-        }
-      };
-      return b;
-    })(),
-    el("p", "help-text", `Widget key: ${me.widget_key}`)
+    saveButton(settingsPath(ctx), () => ({
+      widget_title: titleInput.value,
+      welcome_message: welcomeInput.value,
+      widget_primary_color: colorInput.value,
+      starter_questions: startersInput.value.split("\n").map((s) => s.trim()).filter(Boolean),
+    })),
+    el("p", "help-text", `Widget key: ${me.widget_key}`),
   );
 
   const panelHost = el("div");
   Object.values(panels).forEach((p) => panelHost.appendChild(p));
   content.append(tabs, panelHost);
+  return content;
+}
+
+export async function renderSettings(me: Me) {
+  const content = await renderSettingsContent(me);
   return renderAppLayout(me, content, "/app/settings");
 }
 
@@ -180,4 +171,17 @@ function field(label: string, input: HTMLElement) {
   const f = el("div", "field");
   f.append(el("label", "", label), input);
   return f;
+}
+
+function saveButton(path: string, getBody: () => Record<string, unknown>) {
+  const b = el("button", "btn btn-primary", "Save");
+  b.onclick = async () => {
+    try {
+      await api(path, { method: "PUT", body: JSON.stringify(getBody()) });
+      showToast("Saved");
+    } catch (e) {
+      showToast((e as Error).message, "error");
+    }
+  };
+  return b;
 }

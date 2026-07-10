@@ -21,7 +21,7 @@ from app.core.tenant_config import get_widget_config_for_tenant
 from app.core.site import validate_widget_origin
 from app.database import get_db
 from app.models import Collection, Conversation, Message, Tenant
-from app.services.rag_service import RAGService
+from app.services.chat_orchestrator import ChatOrchestrator
 
 router = APIRouter(tags=["chat"])
 
@@ -36,6 +36,7 @@ class ChatRequest(BaseModel):
     page_url: str | None = None
     filters: dict[str, Any] = Field(default_factory=dict)
     stream: bool = True
+    mode: str = "auto"
 
 
 class SessionCreate(BaseModel):
@@ -93,7 +94,7 @@ async def _chat_handler(body: ChatRequest, tenant: Tenant, db: AsyncSession):
         db, tenant.id, session_id, body.user_id, body.user_email, body.page_url
     )
     col = await _resolve_collection(db, tenant.id, body.collection_id, body.collection_slug)
-    rag = RAGService(db, tenant)
+    rag = ChatOrchestrator(db, tenant)
 
     async def event_generator():
         async for event in rag.chat_stream(
@@ -102,6 +103,7 @@ async def _chat_handler(body: ChatRequest, tenant: Tenant, db: AsyncSession):
             collection_slug=col.slug if col else body.collection_slug,
             collection_id=str(col.id) if col else None,
             filters=body.filters,
+            mode=body.mode,
         ):
             yield {"event": event["type"], "data": json.dumps(event)}
 
@@ -118,7 +120,7 @@ async def chat(body: ChatRequest, tenant: Tenant = TenantDep, db: AsyncSession =
         db, tenant.id, session_id, body.user_id, body.user_email, body.page_url
     )
     col = await _resolve_collection(db, tenant.id, body.collection_id, body.collection_slug)
-    rag = RAGService(db, tenant)
+    rag = ChatOrchestrator(db, tenant)
     content = ""
     confidence = 0.0
     sources = []
@@ -128,6 +130,7 @@ async def chat(body: ChatRequest, tenant: Tenant = TenantDep, db: AsyncSession =
         collection_slug=col.slug if col else body.collection_slug,
         collection_id=str(col.id) if col else None,
         filters=body.filters,
+        mode=body.mode,
     ):
         if event["type"] == "token":
             content += event["content"]
@@ -214,6 +217,49 @@ async def get_conversation(
                 "confidence_score": m.confidence_score,
             }
             for m in messages
+        ],
+    }
+
+
+@router.get("/conversations/{conversation_id}/traces")
+async def get_conversation_traces(
+    conversation_id: uuid.UUID,
+    tenant: Tenant = TenantDep,
+    db: AsyncSession = Depends(get_db),
+):
+    from app.models import AuditLog
+
+    conv = await db.get(Conversation, conversation_id)
+    if not conv or conv.tenant_id != tenant.id:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    result = await db.execute(
+        select(AuditLog)
+        .where(
+            AuditLog.conversation_id == conversation_id,
+            AuditLog.event_type == "chat.trace",
+        )
+        .order_by(AuditLog.created_at)
+    )
+    traces = result.scalars().all()
+    return {
+        "conversation_id": str(conversation_id),
+        "session_id": conv.session_id,
+        "traces": [
+            {
+                "step": t.payload.get("step"),
+                "question": t.payload.get("question"),
+                "route": t.payload.get("route"),
+                "prompt_name": t.payload.get("prompt_name"),
+                "system_prompt": t.payload.get("system_prompt"),
+                "user_prompt": t.payload.get("user_prompt"),
+                "combined_prompt": t.payload.get("combined_prompt"),
+                "llm_response": t.payload.get("llm_response"),
+                "sql": t.payload.get("sql"),
+                "answer": t.payload.get("answer"),
+                "extra": t.payload.get("extra"),
+                "created_at": t.created_at.isoformat() if t.created_at else None,
+            }
+            for t in traces
         ],
     }
 

@@ -93,7 +93,7 @@ a:hover { text-decoration: underline; }
 .provider-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 16px; }
 .provider-card { padding: 16px; border: 2px solid var(--rag-border); border-radius: var(--rag-radius); cursor: pointer; text-align: center; }
 .provider-card.selected { border-color: var(--rag-primary); background: var(--rag-primary-light); }
-.drop-zone { border: 2px dashed var(--rag-border); border-radius: var(--rag-radius-lg); padding: 40px; text-align: center; color: var(--rag-text-muted); cursor: pointer; margin-bottom: 16px; }
+.drop-zone { border: 2px dashed var(--rag-border); border-radius: var(--rag-radius-lg); padding: 40px; text-align: center; color: var(--rag-text-muted); cursor: pointer; margin-bottom: 16px; transition: border-color 0.15s, background 0.15s; }
 .drop-zone:hover { border-color: var(--rag-primary); background: var(--rag-primary-light); }
 .code-block { background: #1e293b; color: #e2e8f0; padding: 16px; border-radius: var(--rag-radius); font-size: 12px; overflow-x: auto; }
 .checklist { list-style: none; padding: 0; margin: 16px 0; }
@@ -115,6 +115,49 @@ a:hover { text-decoration: underline; }
 .hidden { display: none !important; }
 textarea.input { min-height: 80px; resize: vertical; }
 h3 { font-size: 1.1rem; margin: 0 0 8px; }
+
+/* Admin */
+.admin-shell .app-content { max-width: 1100px; }
+.admin-badge {
+  font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em;
+  background: var(--rag-primary-light); color: var(--rag-primary); padding: 4px 10px; border-radius: 999px;
+}
+.stat-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 12px; margin-bottom: 24px;
+}
+.stat-card { padding: 16px; }
+.stat-label { font-size: 12px; color: var(--rag-text-muted); margin-bottom: 6px; }
+.stat-value { font-size: 1.5rem; font-weight: 700; }
+.section-title { font-size: 1rem; margin: 24px 0 12px; }
+.toolbar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 12px; }
+.chart-card { padding: 16px; overflow-x: auto; }
+.bar-chart { display: flex; align-items: flex-end; gap: 6px; min-height: 140px; padding-top: 8px; }
+.bar-col { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 28px; }
+.bar { width: 20px; background: var(--rag-primary); border-radius: 4px 4px 0 0; min-height: 4px; }
+.bar-label { font-size: 10px; color: var(--rag-text-muted); writing-mode: vertical-rl; transform: rotate(180deg); max-height: 48px; }
+
+/* Channels */
+.channels-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 24px; }
+.channels-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.channels-setup { margin-bottom: 24px; }
+.channels-setup-list { margin: 0; padding-left: 0; list-style: none; }
+.channels-setup-step { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--rag-border); font-size: 14px; }
+.channels-setup-num {
+  width: 24px; height: 24px; border-radius: 50%; background: var(--rag-primary-light);
+  color: var(--rag-primary); font-size: 12px; font-weight: 700;
+  display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+}
+.channels-setup-link { font-size: 12px; margin-left: auto; }
+.channels-grid { margin-bottom: 24px; }
+.channels-tile { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.channels-tile-logo { width: 32px; height: 32px; }
+.channels-error { color: var(--rag-danger, #dc2626); }
+.channels-app-config { margin-bottom: 24px; }
+.channels-meta-urls { display: flex; flex-direction: column; gap: 12px; margin: 16px 0; }
+.channels-copy-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.channels-copy-row label { flex: 0 0 100%; font-size: 13px; color: var(--rag-muted); }
+.channels-copy-row .input { flex: 1; min-width: 200px; font-size: 13px; }
 
 @media (max-width: 768px) {
   .auth-layout { flex-direction: column; }

@@ -1,3 +1,6 @@
+import type { TenantContext } from "./api/tenant-context";
+import { collectionsPath } from "./api/tenant-context";
+
 const cfg = (window as unknown as { __RAG_PLATFORM_CONFIG__?: { apiUrl: string } }).__RAG_PLATFORM_CONFIG__;
 export const API_URL = (cfg?.apiUrl || "http://localhost:8000").replace(/\/$/, "");
 
@@ -16,9 +19,12 @@ export async function fetchReady() {
   return res.json();
 }
 
-export async function getDefaultCollectionId(): Promise<string> {
-  const cols = await api("/collections") as Array<{ id: string }>;
+export async function getDefaultCollectionId(ctx?: TenantContext): Promise<string> {
+  const cols = await api(collectionsPath(ctx)) as Array<{ id: string }>;
   if (cols.length) return cols[0].id;
+  if (ctx?.tenantId) {
+    throw new Error("Tenant has no collection");
+  }
   const col = await api("/collections", {
     method: "POST",
     body: JSON.stringify({ name: "Default", slug: "default" }),

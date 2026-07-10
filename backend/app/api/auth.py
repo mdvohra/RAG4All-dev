@@ -37,6 +37,7 @@ class AuthResponse(BaseModel):
     tenant_id: str
     email: str
     onboarding_complete: bool
+    is_platform_admin: bool = False
 
 
 class MeResponse(BaseModel):
@@ -46,6 +47,7 @@ class MeResponse(BaseModel):
     site_url: str | None
     widget_key: str
     onboarding_complete: bool
+    is_platform_admin: bool = False
 
 
 @router.post("/signup", response_model=AuthResponse)
@@ -55,6 +57,10 @@ async def signup(body: SignupRequest, db: AsyncSession = Depends(get_db)):
 
     existing = await db.execute(select(User).where(User.email == body.email.lower()))
     if existing.scalar_one_or_none():
+        raise HTTPException(status_code=400, detail="Email already registered")
+
+    admin_email = (settings.platform_admin_email or "").strip().lower()
+    if admin_email and body.email.lower() == admin_email:
         raise HTTPException(status_code=400, detail="Email already registered")
 
     api_key = f"rag_{secrets.token_urlsafe(24)}"
@@ -80,7 +86,7 @@ async def signup(body: SignupRequest, db: AsyncSession = Depends(get_db)):
     db.add(collection)
     await db.flush()
 
-    token = create_access_token(str(user.id), str(tenant.id))
+    token = create_access_token(str(user.id), str(tenant.id), is_platform_admin=user.is_platform_admin)
     return AuthResponse(
         access_token=token,
         api_key=api_key,
@@ -88,6 +94,7 @@ async def signup(body: SignupRequest, db: AsyncSession = Depends(get_db)):
         tenant_id=str(tenant.id),
         email=user.email,
         onboarding_complete=False,
+        is_platform_admin=user.is_platform_admin,
     )
 
 
@@ -105,12 +112,13 @@ async def login(body: LoginRequest, db: AsyncSession = Depends(get_db)):
     if not tenant:
         raise HTTPException(status_code=500, detail="Tenant not found")
 
-    token = create_access_token(str(user.id), str(tenant.id))
+    token = create_access_token(str(user.id), str(tenant.id), is_platform_admin=user.is_platform_admin)
     return AuthResponse(
         access_token=token,
         tenant_id=str(tenant.id),
         email=user.email,
         onboarding_complete=tenant_onboarding_complete(tenant),
+        is_platform_admin=user.is_platform_admin,
     )
 
 
@@ -126,4 +134,5 @@ async def me(user: User = CurrentUserDep, db: AsyncSession = Depends(get_db)):
         site_url=tenant.site_url,
         widget_key=tenant.widget_key,
         onboarding_complete=tenant_onboarding_complete(tenant),
+        is_platform_admin=user.is_platform_admin,
     )

@@ -15,7 +15,10 @@ class Settings(BaseSettings):
     secret_key: str = "change-me"
     encryption_key: str = ""
     platform_url: str = ""
+    api_public_url: str = ""
     super_admin_api_key: str = ""
+    platform_admin_email: str = ""
+    platform_admin_password: str = ""
     api_key: str = "rag_dev_api_key_change_me"
     widget_key: str = "wk_dev_widget_key_change_me"
     site_url: str = "http://localhost:3000"
@@ -90,6 +93,7 @@ class Settings(BaseSettings):
     context_summarize_threshold: int = 15
     conversation_retention_days: int = 90
     audit_log_enabled: bool = True
+    chat_trace_enabled: bool = True
     forward_user_context_to_llm: bool = False
 
     # Widget
@@ -99,6 +103,25 @@ class Settings(BaseSettings):
 
     # Upload
     max_upload_mb: int = 25
+
+    # Meta channels (Instagram, Messenger, WhatsApp)
+    meta_channels_enabled: bool = False
+    meta_app_id: str = ""
+    meta_app_secret: str = ""
+    meta_verify_token: str = ""
+    meta_graph_version: str = "v25.0"
+    meta_fb_login_config_id: str = ""
+    meta_wa_embedded_signup_config_id: str = ""
+    meta_oauth_redirect_uri: str = ""
+    meta_fb_sdk_version: str = "v25.0"
+
+    # Text-to-SQL
+    text2sql_enabled: bool = True
+    text2sql_max_retries: int = 4
+    text2sql_max_rows: int = 500
+    text2sql_query_timeout_sec: int = 30
+    text2sql_show_sql_to_user: bool = True
+    orchestrator_mode: str = "hybrid"
 
     @field_validator("starter_questions", mode="before")
     @classmethod
@@ -115,6 +138,27 @@ class Settings(BaseSettings):
                 return {}
             return json.loads(v)
         return v or {}
+
+    @property
+    def meta_oauth_redirect(self) -> str:
+        if self.meta_oauth_redirect_uri:
+            return self.meta_oauth_redirect_uri.rstrip("/")
+        base = (self.api_public_url or self.platform_url or self.site_url).rstrip("/")
+        return f"{base}/v1/meta/oauth/callback"
+
+    @property
+    def meta_webhook_public_url(self) -> str:
+        base = (self.api_public_url or self.platform_url or self.site_url).rstrip("/")
+        return f"{base}/v1/webhooks/meta"
+
+    @property
+    def meta_data_deletion_public_url(self) -> str:
+        base = (self.api_public_url or self.platform_url or self.site_url).rstrip("/")
+        return f"{base}/v1/meta/data-deletion"
+
+    @property
+    def meta_graph_base(self) -> str:
+        return f"https://graph.facebook.com/{self.meta_graph_version}"
 
     @property
     def cors_origins(self) -> list[str]:

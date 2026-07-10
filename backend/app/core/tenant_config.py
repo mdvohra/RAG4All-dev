@@ -40,6 +40,8 @@ def tenant_llm_api_key(tenant: Tenant | None, provider: str | None = None) -> st
     enc = _s(tenant, "llm_api_key_enc")
     if enc:
         return decrypt_value(enc)
+    if tenant and settings.deployment_mode == "multi_tenant":
+        return None
     if provider == "openai":
         return settings.openai_api_key or settings.llm_api_key
     if provider == "anthropic":
@@ -47,6 +49,14 @@ def tenant_llm_api_key(tenant: Tenant | None, provider: str | None = None) -> st
     if provider == "gemini":
         return settings.google_api_key
     return settings.llm_api_key
+
+
+def tenant_has_llm_api_key(tenant: Tenant | None) -> bool:
+    if _s(tenant, "llm_api_key_enc"):
+        return True
+    if tenant and settings.deployment_mode == "multi_tenant":
+        return tenant_llm_provider(tenant) == "ollama"
+    return bool(settings.openai_api_key or settings.llm_api_key or settings.anthropic_api_key)
 
 
 def tenant_llm_base_url(tenant: Tenant | None) -> str | None:
@@ -57,12 +67,31 @@ def tenant_embedding_api_key(tenant: Tenant | None) -> str | None:
     enc = _s(tenant, "embedding_api_key_enc")
     if enc:
         return decrypt_value(enc)
+    if tenant and settings.deployment_mode == "multi_tenant":
+        # Reuse LLM key when embeddings use the same cloud provider.
+        provider = tenant_embedding_provider(tenant)
+        if provider in ("openai", "gemini") and _s(tenant, "llm_api_key_enc"):
+            return tenant_llm_api_key(tenant, provider)
+        return None
     provider = tenant_embedding_provider(tenant)
     if provider == "openai":
         return settings.openai_api_key or settings.llm_api_key
     if provider == "gemini":
         return settings.google_api_key
     return settings.llm_api_key
+
+
+def tenant_has_embedding_api_key(tenant: Tenant | None) -> bool:
+    if _s(tenant, "embedding_api_key_enc"):
+        return True
+    if tenant and settings.deployment_mode == "multi_tenant":
+        provider = tenant_embedding_provider(tenant)
+        if provider == "ollama":
+            return True
+        if provider in ("openai", "gemini") and _s(tenant, "llm_api_key_enc"):
+            return True
+        return False
+    return bool(settings.openai_api_key or settings.llm_api_key or settings.google_api_key)
 
 
 def tenant_general_chat_enabled(tenant: Tenant | None) -> bool:
@@ -116,6 +145,10 @@ def settings_to_store(body: dict) -> dict:
             out[key] = body[key]
     if body.get("llm_api_key"):
         out["llm_api_key_enc"] = encrypt_value(body["llm_api_key"])
+        provider = body.get("llm_provider")
+        if provider in ("openai", "gemini") and "embedding_provider" not in body:
+            out["embedding_provider"] = provider
+            out["embedding_model"] = body.get("embedding_model") or settings.embedding_model
     if body.get("embedding_api_key"):
         out["embedding_api_key_enc"] = encrypt_value(body["embedding_api_key"])
     return out

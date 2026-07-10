@@ -5,11 +5,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.core.conversation import load_history, maybe_summarize, save_message
-from app.core.embeddings.factory import get_embedding_provider
+from app.core.embeddings.factory import get_embedding_provider_for_tenant
 from app.core.llm.base import LLMMessage
 from app.core.persona import build_general_system_prompt, build_system_prompt
 from app.core.tenant_config import tenant_company_context, tenant_general_chat_enabled, tenant_site_url
 from app.core.tenant_llm import get_llm_for_tenant
+from app.services.chat_trace import trace_chat_step, trace_event_from_payload
 from app.core.rag.hybrid import hybrid_search
 from app.core.rag.intent import (
     is_document_overview_question,
@@ -31,7 +32,7 @@ class RAGService:
     def __init__(self, db: AsyncSession, tenant: Tenant | None = None):
         self.db = db
         self.tenant = tenant
-        self.embedder = get_embedding_provider()
+        self.embedder = get_embedding_provider_for_tenant(tenant)
 
     async def retrieve(
         self,
@@ -116,9 +117,28 @@ class RAGService:
         history = [LLMMessage(role=m["role"], content=m["content"]) for m in raw_history]
         history.append(LLMMessage(role="user", content=message))
 
+        combined_lines = [f"[SYSTEM]\n{system}"]
+        for msg in history:
+            combined_lines.append(f"[{msg.role.upper()}]\n{msg.content}")
+        combined_prompt = "\n\n".join(combined_lines)
+
+        llm_trace = await trace_chat_step(
+            self.db,
+            conversation.id,
+            "rag.llm.request",
+            question=message,
+            route="rag",
+            system_prompt=system,
+            user_prompt=message,
+            combined_prompt=combined_prompt,
+            extra=retrieval_meta,
+        )
+
         yield {"type": "confidence", "confidence": confidence}
         if sources:
             yield {"type": "sources", "sources": sources}
+        if llm_trace:
+            yield trace_event_from_payload(llm_trace)
 
         full_response = []
         async for token in llm.stream(system, history):
@@ -126,6 +146,17 @@ class RAGService:
             yield {"type": "token", "content": token}
 
         content = "".join(full_response)
+        answer_trace = await trace_chat_step(
+            self.db,
+            conversation.id,
+            "rag.llm.response",
+            question=message,
+            route="rag",
+            answer=content,
+            extra=retrieval_meta,
+        )
+        if answer_trace:
+            yield trace_event_from_payload(answer_trace)
         await save_message(
             self.db,
             conversation.id,

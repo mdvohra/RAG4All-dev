@@ -113,6 +113,11 @@
       background: #f8fafc;
     }
     .upload-zone.drag { border-color: #5b4fe8; background: #ede9fe; }
+    .file-types { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin-top: 12px; }
+    .file-type-badge {
+      font-size: 11px; font-weight: 600; padding: 3px 10px; border-radius: 999px;
+      background: #f8fafc; color: #64748b; border: 1px solid #cbd5e1;
+    }
   </style>
 </head>
 <body>
@@ -151,12 +156,51 @@
     </div>
 
     <div class="card">
+      <h2>Database (Text-to-SQL)</h2>
+      <p style="font-size:13px;color:#64748b;margin:0 0 12px;">Optional read-only connection for live data queries.</p>
+      <div class="row">
+        <div>
+          <label>Database type</label>
+          <select id="dbType"><option value="postgres">PostgreSQL</option><option value="supabase">Supabase</option><option value="mysql">MySQL</option><option value="mssql">SQL Server</option></select>
+        </div>
+        <div>
+          <label>Host</label>
+          <input id="dbHost" placeholder="db.example.com" />
+        </div>
+      </div>
+      <div class="row" style="margin-top:12px;">
+        <div><label>Port</label><input id="dbPort" type="number" value="5432" /></div>
+        <div><label>Database</label><input id="dbName" /></div>
+      </div>
+      <div class="row" style="margin-top:12px;">
+        <div><label>Username</label><input id="dbUser" /></div>
+        <div><label>Password</label><input id="dbPass" type="password" /></div>
+      </div>
+      <div class="toolbar" style="margin-top:12px;">
+        <button type="button" class="secondary" onclick="saveDatabase()">Save</button>
+        <button type="button" class="secondary" onclick="testDatabase()">Test</button>
+        <button type="button" class="secondary" onclick="syncDatabase()">Sync schema</button>
+      </div>
+      <div id="dbResult" style="margin-top:8px;font-size:13px;"></div>
+    </div>
+
+    <div class="card">
       <h2>Upload documents</h2>
       <p style="font-size:13px;color:#64748b;margin:0 0 8px;">
-        PDF, TXT, MD supported. Files are processed in the background after upload.
+        PDF, Word, Excel, PowerPoint, CSV, JSON, and text files supported. Processing runs in the background.
       </p>
       <div class="upload-zone" id="uploadZone">
-        <input type="file" id="fileInput" multiple accept=".pdf,.txt,.md,.markdown" />
+        <p style="margin:0 0 8px;font-size:14px;">Choose files or drag here</p>
+        <div class="file-types">
+          <span class="file-type-badge">PDF</span>
+          <span class="file-type-badge">Word</span>
+          <span class="file-type-badge">Excel</span>
+          <span class="file-type-badge">PowerPoint</span>
+          <span class="file-type-badge">CSV</span>
+          <span class="file-type-badge">JSON</span>
+          <span class="file-type-badge">Text</span>
+        </div>
+        <input type="file" id="fileInput" multiple accept=".pdf,.docx,.pptx,.xlsx,.csv,.json,.txt,.md,.markdown,.html,.htm" />
         <p style="margin:12px 0 0;font-size:13px;color:#64748b;">or drag files here</p>
       </div>
       <button type="button" onclick="uploadFiles()" style="margin-top:12px;">Upload selected</button>
@@ -193,6 +237,52 @@
     function authHeaders() {
       const { key } = settings();
       return { Authorization: 'Bearer ' + key };
+    }
+
+    function dbBody() {
+      return {
+        db_type: document.getElementById('dbType').value,
+        host: document.getElementById('dbHost').value.trim(),
+        port: Number(document.getElementById('dbPort').value),
+        database: document.getElementById('dbName').value.trim(),
+        username: document.getElementById('dbUser').value.trim(),
+        password: document.getElementById('dbPass').value,
+        ssl_mode: document.getElementById('dbType').value === 'supabase' ? 'require' : 'prefer',
+      };
+    }
+
+    async function saveDatabase() {
+      const { api } = settings();
+      const r = await fetch(api + '/v1/data-sources', {
+        method: 'PUT',
+        headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+        body: JSON.stringify(dbBody()),
+      });
+      const d = await r.json();
+      document.getElementById('dbResult').innerHTML = r.ok ? '<span class="badge ready">Saved</span>' : (d.detail || 'Failed');
+      toast(r.ok ? 'Database saved' : 'Save failed');
+    }
+
+    async function testDatabase() {
+      const { api } = settings();
+      const r = await fetch(api + '/v1/data-sources/test', {
+        method: 'POST',
+        headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+        body: JSON.stringify(dbBody()),
+      });
+      const d = await r.json();
+      document.getElementById('dbResult').innerHTML = d.ok
+        ? '<span class="badge ready">Connected</span> ' + d.message
+        : '<span class="badge failed">Failed</span> ' + d.message;
+    }
+
+    async function syncDatabase() {
+      const { api } = settings();
+      const r = await fetch(api + '/v1/data-sources/sync', { method: 'POST', headers: authHeaders() });
+      const d = await r.json();
+      document.getElementById('dbResult').innerHTML = r.ok
+        ? `<span class="badge ready">Synced</span> ${d.tables} tables`
+        : (d.detail || 'Sync failed');
     }
 
     function saveSettings() {
@@ -319,6 +409,14 @@
     async function uploadFiles() {
       const files = document.getElementById('fileInput').files;
       if (!files.length) { toast('Select files first'); return; }
+      const allowed = ['.pdf','.docx','.pptx','.xlsx','.csv','.json','.txt','.md','.markdown','.html','.htm'];
+      for (const file of files) {
+        const lower = file.name.toLowerCase();
+        if (!allowed.some(ext => lower.endsWith(ext))) {
+          toast('Unsupported file type: ' + file.name);
+          return;
+        }
+      }
       const { api } = settings();
       collectionId = document.getElementById('collectionSelect').value;
       for (const file of files) {

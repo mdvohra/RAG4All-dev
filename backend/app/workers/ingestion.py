@@ -1,52 +1,25 @@
-import asyncio
-import io
 import uuid
 
-from pypdf import PdfReader
-from sqlalchemy import delete
+from langchain_text_splitters import RecursiveCharacterTextSplitter
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
-from app.core.embeddings.factory import get_embedding_provider
+from app.core.embeddings.factory import get_embedding_provider_for_tenant
 from app.database import async_session
-from app.models import Chunk, Document, DocumentStatus
+from app.models import Chunk, Collection, Document, DocumentStatus, Tenant
+from app.parsers import load_documents
 from app.services.storage import get_minio_client
 
 
 CHUNK_SIZE = 1000
 CHUNK_OVERLAP = 150
 
-
-def chunk_text(text: str) -> list[str]:
-    paragraphs = [p.strip() for p in text.replace("\r\n", "\n").split("\n\n") if p.strip()]
-    if not paragraphs:
-        paragraphs = [text]
-
-    chunks: list[str] = []
-    for paragraph in paragraphs:
-        if len(paragraph) <= CHUNK_SIZE:
-            if paragraph:
-                chunks.append(paragraph)
-            continue
-        start = 0
-        while start < len(paragraph):
-            end = start + CHUNK_SIZE
-            piece = paragraph[start:end].strip()
-            if piece:
-                chunks.append(piece)
-            start = end - CHUNK_OVERLAP
-
-    return chunks
-
-
-def parse_file(filename: str, data: bytes) -> str:
-    lower = filename.lower()
-    if lower.endswith(".pdf"):
-        reader = PdfReader(io.BytesIO(data))
-        return "\n".join(page.extract_text() or "" for page in reader.pages)
-    if lower.endswith((".txt", ".md", ".markdown", ".html", ".htm")):
-        return data.decode("utf-8", errors="ignore")
-    return data.decode("utf-8", errors="ignore")
+splitter = RecursiveCharacterTextSplitter(
+    chunk_size=CHUNK_SIZE,
+    chunk_overlap=CHUNK_OVERLAP,
+    add_start_index=True,
+)
 
 
 async def process_document(document_id: str) -> None:
@@ -65,24 +38,31 @@ async def process_document(document_id: str) -> None:
             response.close()
             response.release_conn()
 
-            text = parse_file(doc.filename, data)
-            pieces = chunk_text(text)
-            embedder = get_embedding_provider()
+            tenant_result = await db.execute(
+                select(Tenant)
+                .join(Collection, Collection.tenant_id == Tenant.id)
+                .where(Collection.id == doc.collection_id)
+            )
+            tenant = tenant_result.scalar_one()
+            embedder = get_embedding_provider_for_tenant(tenant)
+
+            docs = load_documents(doc.filename, data)
+            splits = splitter.split_documents(docs)
 
             await db.execute(delete(Chunk).where(Chunk.document_id == doc.id))
 
-            for i in range(0, len(pieces), 10):
-                batch = pieces[i : i + 10]
-                vectors = await embedder.embed(batch)
-                for j, (content, vector) in enumerate(zip(batch, vectors)):
+            for i in range(0, len(splits), 10):
+                batch = splits[i : i + 10]
+                vectors = await embedder.embed([s.page_content for s in batch])
+                for j, (split_doc, vector) in enumerate(zip(batch, vectors)):
                     chunk = Chunk(
                         document_id=doc.id,
-                        content=content,
+                        content=split_doc.page_content,
                         chunk_index=i + j,
                         metadata_={
                             **doc.metadata_,
+                            **split_doc.metadata,
                             "filename": doc.filename,
-                            "page": (i + j) // 3 + 1,
                         },
                         embedding=vector,
                     )

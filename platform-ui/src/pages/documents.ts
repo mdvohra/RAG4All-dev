@@ -1,7 +1,16 @@
 import { api, getDefaultCollectionId } from "../api";
+import type { TenantContext } from "../api/tenant-context";
+import { documentDeletePath, documentsPath } from "../api/tenant-context";
 import { renderAppLayout, type Me } from "../layouts/AppLayout";
 import { el, statusBadge } from "../ui/helpers";
 import { showToast } from "../ui/toast";
+import {
+  SUPPORTED_LABELS,
+  buildUploadZoneContent,
+  fileTypeLabel,
+  setupDropZone,
+  validateSelectedFiles,
+} from "@shared/upload-zone";
 
 interface Doc {
   id: string;
@@ -11,73 +20,73 @@ interface Doc {
   created_at?: string | null;
 }
 
-export async function renderDocuments(me: Me) {
+export async function renderDocumentsContent(ctx?: TenantContext) {
   const content = el("div");
-  content.append(el("h1", "page-title", "Knowledge base"));
+  if (!ctx?.tenantId) {
+    content.append(el("h1", "page-title", "Knowledge base"));
+  }
 
   const zone = el("div", "drop-zone");
   const fileInput = el("input") as HTMLInputElement;
   fileInput.type = "file";
-  fileInput.multiple = true;
-  fileInput.accept = ".pdf,.txt,.md,.markdown";
-  zone.append(el("p", "", "Upload your first document or drag files here"), fileInput);
-
-  zone.addEventListener("dragover", (e) => { e.preventDefault(); });
-  zone.addEventListener("drop", (e) => {
-    e.preventDefault();
-    if (e.dataTransfer?.files.length) fileInput.files = e.dataTransfer.files;
-  });
+  zone.appendChild(buildUploadZoneContent("Choose files or drag here", fileInput));
+  setupDropZone(zone, fileInput);
 
   const uploadBtn = el("button", "btn btn-primary", "Upload");
   uploadBtn.style.marginTop = "12px";
+  const tableHost = el("div");
+  tableHost.style.marginTop = "24px";
+
   uploadBtn.onclick = async () => {
     const files = fileInput.files;
-    if (!files?.length) {
-      showToast("Select files first", "error");
+    const err = validateSelectedFiles(files);
+    if (err) {
+      showToast(err, "error");
       return;
     }
     uploadBtn.disabled = true;
     try {
-      const cid = await getDefaultCollectionId();
-      for (const file of files) {
+      const cid = await getDefaultCollectionId(ctx);
+      for (const file of files!) {
         const fd = new FormData();
         fd.append("file", file);
         fd.append("metadata", "{}");
-        await api(`/collections/${cid}/documents`, { method: "POST", body: fd });
+        await api(documentsPath(ctx || {}, cid), { method: "POST", body: fd });
       }
       showToast("Upload complete");
       fileInput.value = "";
-      await loadTable(tableHost, cid);
+      await loadTable(tableHost, cid, ctx);
     } catch (e) {
       showToast((e as Error).message, "error");
     }
     uploadBtn.disabled = false;
   };
 
-  content.append(zone, uploadBtn);
-
-  const tableHost = el("div");
-  tableHost.style.marginTop = "24px";
-  content.appendChild(tableHost);
+  content.append(zone, uploadBtn, tableHost);
 
   try {
-    const cid = await getDefaultCollectionId();
-    await loadTable(tableHost, cid);
+    const cid = await getDefaultCollectionId(ctx);
+    await loadTable(tableHost, cid, ctx);
   } catch {
     tableHost.append(el("p", "empty-state", "Could not load documents."));
   }
 
+  return content;
+}
+
+export async function renderDocuments(me: Me) {
+  const content = await renderDocumentsContent();
   return renderAppLayout(me, content, "/app/documents");
 }
 
-async function loadTable(host: HTMLElement, collectionId: string) {
+async function loadTable(host: HTMLElement, collectionId: string, ctx?: TenantContext) {
   host.innerHTML = "";
-  const docs = await api(`/collections/${collectionId}/documents`) as Doc[];
+  const docs = await api(documentsPath(ctx || {}, collectionId)) as Doc[];
   if (!docs.length) {
     const empty = el("div", "empty-state card");
     empty.append(
       el("p", "", "No documents yet"),
-      el("p", "help-text", "Upload PDFs or text files to build your knowledge base.")
+      el("p", "help-text", `Upload ${SUPPORTED_LABELS.toLowerCase()} to build your knowledge base.`)
     );
     host.appendChild(empty);
     return;
@@ -86,12 +95,14 @@ async function loadTable(host: HTMLElement, collectionId: string) {
   const table = el("table", "table");
   const thead = el("thead");
   const headRow = el("tr");
-  ["Filename", "Status", "Date", "Actions"].forEach((h) => headRow.appendChild(el("th", "", h)));
+  ["Filename", "Type", "Status", "Date", "Actions"].forEach((h) => headRow.appendChild(el("th", "", h)));
   thead.appendChild(headRow);
 
   const tbody = el("tbody");
   docs.forEach((doc) => {
     const tr = el("tr");
+    const typeCell = el("td");
+    typeCell.innerHTML = `<span class="file-type-badge">${fileTypeLabel(doc.filename)}</span>`;
     const statusCell = el("td");
     statusCell.innerHTML = `<span class="badge ${statusBadge(doc.status)}">${doc.status}</span>`;
     if (doc.error_message && doc.status === "failed") {
@@ -103,15 +114,15 @@ async function loadTable(host: HTMLElement, collectionId: string) {
     del.onclick = async () => {
       if (!confirm(`Delete ${doc.filename}?`)) return;
       try {
-        await api(`/documents/${doc.id}`, { method: "DELETE" });
+        await api(documentDeletePath(ctx || {}, doc.id), { method: "DELETE" });
         showToast("Deleted");
-        await loadTable(host, collectionId);
+        await loadTable(host, collectionId, ctx);
       } catch (e) {
         showToast((e as Error).message, "error");
       }
     };
     actions.appendChild(del);
-    tr.append(el("td", "", doc.filename), statusCell, el("td", "", date), actions);
+    tr.append(el("td", "", doc.filename), typeCell, statusCell, el("td", "", date), actions);
     tbody.appendChild(tr);
   });
 

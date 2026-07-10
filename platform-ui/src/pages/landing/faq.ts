@@ -19,6 +19,10 @@ const FAQS = [
     a: "Yes. Set your site URL to localhost during setup and test the widget on your local dev server.",
   },
   {
+    q: "Can I query my live database?",
+    a: "Yes. Connect PostgreSQL, MySQL, SQL Server, or Supabase with a read-only user. We sync your schema and answer data questions with Text-to-SQL.",
+  },
+  {
     q: "Is it really free during beta?",
     a: BETA_FAQ_ANSWER,
   },

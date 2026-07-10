@@ -264,6 +264,12 @@ input:focus, select:focus {
 
 .upload-zone.drag { border-color: var(--rag-primary); background: var(--rag-primary-light); }
 
+.file-types { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin-top: 12px; }
+.file-type-badge {
+  font-size: 11px; font-weight: 600; padding: 3px 10px; border-radius: 999px;
+  background: var(--rag-bg); color: var(--rag-text-muted); border: 1px solid var(--rag-border);
+}
+
 .code-block {
   background: #1e293b;
   color: #e2e8f0;
